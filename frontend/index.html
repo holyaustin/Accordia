@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Accordia · Private OTC Terminal</title>
+
+<!-- Two-family type system: IBM Plex Mono carries the "ledger/terminal" data,
+     IBM Plex Sans carries UI labels and copy. Both share a common design
+     language (IBM Plex) so they feel related rather than mismatched. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+<style>
+  /* ==========================================================================
+     DESIGN TOKENS
+     Palette:
+       --ink        : near-black slate background (institutional, not "AI-cream")
+       --panel      : slightly raised panel surface
+       --line       : hairline borders, low-contrast structure
+       --text       : primary text, soft white (not pure #fff — easier on eyes)
+       --text-dim   : secondary/meta text
+       --shield     : teal accent = PRIVATE / SHIELDED state
+       --disclose   : amber accent = DISCLOSED / AUDITED state
+       --buy        : cool blue for buy-side data
+       --sell       : muted rose for sell-side data
+     The two accent colors (teal vs amber) are load-bearing, not decorative —
+     they consistently mean "private" vs "disclosed" everywhere in the UI.
+  ========================================================================== */
+  :root {
+    --ink: #0a0e13;
+    --panel: #10161d;
+    --panel-raised: #141c24;
+    --line: #223040;
+    --text: #e7edf2;
+    --text-dim: #7d8b99;
+    --shield: #3ed9c4;
+    --disclose: #e8a33d;
+    --buy: #5b9dd9;
+    --sell: #d97a7a;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--ink);
+    color: var(--text);
+    font-family: 'IBM Plex Sans', sans-serif;
+    min-height: 100vh;
+  }
+
+  /* ---- Header ------------------------------------------------------- */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 20px 28px;
+    border-bottom: 1px solid var(--line);
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand-mark {
+    width: 28px; height: 28px; border-radius: 6px;
+    background: linear-gradient(135deg, var(--shield), #1c8f7f);
+    display: flex; align-items: center; justify-content: center;
+    font-family: 'IBM Plex Mono', monospace; font-weight: 600; color: #06201b;
+    font-size: 13px;
+  }
+  .brand-name { font-weight: 700; font-size: 16px; letter-spacing: 0.2px; }
+  .brand-sub { color: var(--text-dim); font-size: 12px; margin-left: 4px; }
+
+  .conn-status {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    display: flex; gap: 16px;
+  }
+  .conn-status span { display: flex; align-items: center; gap: 6px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-dim); }
+  .dot.ok { background: var(--shield); box-shadow: 0 0 6px var(--shield); }
+  .dot.bad { background: var(--sell); box-shadow: 0 0 6px var(--sell); }
+
+  /* ---- Layout --------------------------------------------------------- */
+  main {
+    display: grid;
+    grid-template-columns: 340px 1fr 380px;
+    gap: 1px;
+    background: var(--line);
+  }
+  @media (max-width: 1100px) {
+    main { grid-template-columns: 1fr; }
+  }
+  section.panel { background: var(--panel); padding: 20px; }
+  h2.panel-title {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    color: var(--text-dim);
+    margin: 0 0 16px 0;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+
+  /* ---- Order entry form ------------------------------------------------ */
+  .field { margin-bottom: 14px; }
+  label { display: block; font-size: 12px; color: var(--text-dim); margin-bottom: 6px; }
+  select, input {
+    width: 100%;
+    background: var(--panel-raised);
+    border: 1px solid var(--line);
+    color: var(--text);
+    padding: 9px 10px;
+    border-radius: 6px;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 13px;
+  }
+  select:focus, input:focus { outline: 2px solid var(--shield); outline-offset: 1px; }
+
+  .side-toggle { display: flex; gap: 8px; margin-bottom: 14px; }
+  .side-btn {
+    flex: 1; padding: 10px; text-align: center; border-radius: 6px;
+    border: 1px solid var(--line); cursor: pointer; font-weight: 600; font-size: 13px;
+    background: var(--panel-raised); color: var(--text-dim);
+  }
+  .side-btn[data-side="buy"].active { background: rgba(91,157,217,0.15); border-color: var(--buy); color: var(--buy); }
+  .side-btn[data-side="sell"].active { background: rgba(217,122,122,0.15); border-color: var(--sell); color: var(--sell); }
+
+  button.submit {
+    width: 100%; padding: 11px; border: none; border-radius: 6px;
+    background: var(--shield); color: #06201b; font-weight: 700; font-size: 13px;
+    cursor: pointer; margin-top: 4px;
+  }
+  button.submit:hover { filter: brightness(1.1); }
+  button.submit:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .note { font-size: 11px; color: var(--text-dim); margin-top: 10px; line-height: 1.5; }
+
+  /* ---- Order book / trade tape ------------------------------------------ */
+  table { width: 100%; border-collapse: collapse; font-family: 'IBM Plex Mono', monospace; font-size: 12px; }
+  th { text-align: left; color: var(--text-dim); font-weight: 500; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+  td { padding: 6px 4px; border-bottom: 1px solid rgba(34,48,64,0.5); }
+  .buy-row td:first-child { color: var(--buy); }
+  .sell-row td:first-child { color: var(--sell); }
+  .masked { color: var(--text-dim); font-style: italic; }
+
+  .book-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 24px; }
+  .book-cols h3 { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; margin: 0 0 8px; }
+  .book-cols h3.buy { color: var(--buy); }
+  .book-cols h3.sell { color: var(--sell); }
+
+  /* ---- Trade tape rows with a settle "pulse" ---------------------------- */
+  .trade-row { animation: settle 900ms ease-out; }
+  @keyframes settle {
+    0% { background: rgba(62,217,196,0.25); }
+    100% { background: transparent; }
+  }
+
+  .pill {
+    display: inline-block; padding: 2px 8px; border-radius: 10px;
+    font-size: 10px; font-weight: 600; letter-spacing: 0.3px;
+  }
+  .pill.shielded { background: rgba(62,217,196,0.15); color: var(--shield); border: 1px solid var(--shield); }
+  .pill.disclosed { background: rgba(232,163,61,0.15); color: var(--disclose); border: 1px solid var(--disclose); }
+
+  .report-btn {
+    background: transparent; border: 1px solid var(--line); color: var(--text-dim);
+    font-size: 10px; padding: 3px 8px; border-radius: 5px; cursor: pointer;
+    font-family: 'IBM Plex Mono', monospace;
+  }
+  .report-btn:hover { border-color: var(--disclose); color: var(--disclose); }
+
+  /* ---- Revenue ticker ---------------------------------------------------- */
+  .metric-row { display: flex; justify-content: space-between; align-items: baseline; padding: 10px 0; border-bottom: 1px solid rgba(34,48,64,0.5); }
+  .metric-label { font-size: 12px; color: var(--text-dim); }
+  .metric-value { font-family: 'IBM Plex Mono', monospace; font-size: 18px; font-weight: 600; }
+  .metric-value.accent { color: var(--shield); }
+
+  #reportModalBackdrop {
+    display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.6);
+    align-items: center; justify-content: center; z-index: 50;
+  }
+  #reportModal {
+    background: var(--panel-raised); border: 1px solid var(--disclose);
+    border-radius: 10px; padding: 24px; width: 380px; max-width: 90vw;
+  }
+  #reportModal h3 { margin: 0 0 4px; color: var(--disclose); font-size: 14px; }
+  #reportModal p.sub { color: var(--text-dim); font-size: 11px; margin: 0 0 14px; }
+  #reportModal pre {
+    background: var(--ink); border: 1px solid var(--line); border-radius: 6px;
+    padding: 12px; font-size: 12px; overflow-x: auto; color: var(--shield);
+  }
+  #reportModal .close-btn {
+    margin-top: 14px; width: 100%; padding: 9px; border-radius: 6px; border: none;
+    background: var(--line); color: var(--text); cursor: pointer;
+  }
+
+  footer {
+    text-align: center; padding: 16px; color: var(--text-dim); font-size: 11px;
+    font-family: 'IBM Plex Mono', monospace;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <div class="brand-mark">PK</div>
+    <div>
+      <div class="brand-name">Accordia <span class="brand-sub">/ OTC Terminal</span></div>
+    </div>
+  </div>
+  <div class="conn-status">
+    <span><span class="dot" id="dotApi"></span> Accordia API :4000</span>
+    <span><span class="dot" id="dotMatcher"></span> Swap Matcher :4001</span>
+  </div>
+</header>
+
+<main>
+
+  <!-- ======================= LEFT: ORDER ENTRY ======================= -->
+  <section class="panel">
+    <h2 class="panel-title">Place Order</h2>
+
+    <div class="field">
+      <label>Trading as</label>
+      <select id="traderSelect">
+        <option value="0xTRADER_A">0xTRADER_A</option>
+        <option value="0xTRADER_B">0xTRADER_B</option>
+        <option value="0xTRADER_C">0xTRADER_C</option>
+      </select>
+    </div>
+
+    <div class="field">
+      <label>Pair</label>
+      <select id="pairSelect">
+        <option value="STRKBTC/USDC">STRKBTC / USDC</option>
+        <option value="STRKETH/USDC">STRKETH / USDC</option>
+      </select>
+    </div>
+
+    <div class="side-toggle">
+      <div class="side-btn active" data-side="buy">BUY</div>
+      <div class="side-btn" data-side="sell">SELL</div>
+    </div>
+
+    <div class="field">
+      <label>Price (USDC)</label>
+      <input id="priceInput" type="number" step="0.01" value="65000" />
+    </div>
+
+    <div class="field">
+      <label>Amount</label>
+      <input id="amountInput" type="number" step="0.001" value="0.5" />
+    </div>
+
+    <button class="submit" id="submitOrderBtn">Submit private order</button>
+
+    <p class="note">
+      Orders are matched off the public order book below — only price and
+      size are visible to other traders. Once filled, Accordia issues a
+      shielded settlement key and auto-discloses the confirmation to both
+      counterparties only.
+    </p>
+  </section>
+
+  <!-- ======================= CENTER: BOOK + TAPE ======================= -->
+  <section class="panel">
+    <h2 class="panel-title">
+      Anonymized Order Book
+      <span id="pairLabel" style="color:var(--text)">STRKBTC/USDC</span>
+    </h2>
+
+    <div class="book-cols">
+      <div>
+        <h3 class="buy">Bids</h3>
+        <table><thead><tr><th>Price</th><th>Size</th></tr></thead>
+          <tbody id="buyBookBody"></tbody>
+        </table>
+      </div>
+      <div>
+        <h3 class="sell">Asks</h3>
+        <table><thead><tr><th>Price</th><th>Size</th></tr></thead>
+          <tbody id="sellBookBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <h2 class="panel-title">Trade Tape</h2>
+    <table>
+      <thead><tr><th>Time</th><th>Pair</th><th>Price</th><th>Size</th><th>Fee</th><th>Settlement</th></tr></thead>
+      <tbody id="tradeTapeBody"></tbody>
+    </table>
+  </section>
+
+  <!-- ======================= RIGHT: VAULT + REVENUE ======================= -->
+  <section class="panel">
+    <h2 class="panel-title">Accordia Vault</h2>
+    <p class="note" style="margin-top:-8px;">
+      Every settlement below is shielded by default. Click "view report" as
+      a counterparty to simulate decrypting your own confirmation with your
+      viewing key.
+    </p>
+    <div id="vaultList" style="margin-top:12px;"></div>
+
+    <h2 class="panel-title" style="margin-top:28px;">Matcher Revenue</h2>
+    <div class="metric-row">
+      <span class="metric-label">Trades settled</span>
+      <span class="metric-value" id="metricTrades">0</span>
+    </div>
+    <div class="metric-row">
+      <span class="metric-label">Fee rate</span>
+      <span class="metric-value">8 bps</span>
+    </div>
+    <div class="metric-row">
+      <span class="metric-label">Total fee revenue</span>
+      <span class="metric-value accent" id="metricRevenue">$0.00</span>
+    </div>
+  </section>
+
+</main>
+
+<footer>Accordia Terminal — demo build for Proof Cohort 01 · Starknet STRK20</footer>
+
+<!-- ======================= Disclosure report modal ======================= -->
+<div id="reportModalBackdrop">
+  <div id="reportModal">
+    <h3>Decrypted trade confirmation</h3>
+    <p class="sub">Only visible to the counterparty holding this disclosure token.</p>
+    <pre id="reportContent">loading…</pre>
+    <button class="close-btn" id="closeModalBtn">Close</button>
+  </div>
+</div>
+
+<script>
+/**
+ * ============================================================================
+ * FRONTEND LOGIC
+ * Plain vanilla JS — no build step, no framework — so this file can be
+ * opened directly in a browser (or served statically) while api/server.js
+ * and matcher/matcher-server.js run locally.
+ * ============================================================================
+ */
+const PRIVACYKEY_API = "http://localhost:4000";
+const MATCHER_API = "http://localhost:4001";
+
+let frontendApiKey = null; // used only to call GET /v1/disclosures/:token/report
+
+// ----------------------------------------------------------------------------
+// Bootstrap: register this frontend session as its own Accordia integrator
+// so it can pull decrypted disclosure reports on behalf of whichever trader
+// is selected. (In production each trader would hold their own session key.)
+// ----------------------------------------------------------------------------
+async function bootstrap() {
+  try {
+    const res = await fetch(`${PRIVACYKEY_API}/v1/developers/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ projectName: "OTC Terminal Frontend Session" }),
+    });
+    const data = await res.json();
+    frontendApiKey = data.apiKey;
+    document.getElementById("dotApi").classList.add("ok");
+  } catch (e) {
+    document.getElementById("dotApi").classList.add("bad");
+    console.error("Could not reach Accordia API on :4000", e);
+  }
+
+  try {
+    const res = await fetch(`${MATCHER_API}/v1/revenue`);
+    if (res.ok) document.getElementById("dotMatcher").classList.add("ok");
+  } catch (e) {
+    document.getElementById("dotMatcher").classList.add("bad");
+    console.error("Could not reach Matcher API on :4001", e);
+  }
+}
+
+// ----------------------------------------------------------------------------
+// Side toggle (buy/sell) UI state
+// ----------------------------------------------------------------------------
+let currentSide = "buy";
+document.querySelectorAll(".side-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".side-btn").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    currentSide = btn.dataset.side;
+  });
+});
+
+// ----------------------------------------------------------------------------
+// Submit order -> matcher API
+// ----------------------------------------------------------------------------
+document.getElementById("submitOrderBtn").addEventListener("click", async () => {
+  const btn = document.getElementById("submitOrderBtn");
+  btn.disabled = true;
+  btn.textContent = "Matching…";
+
+  const payload = {
+    pair: document.getElementById("pairSelect").value,
+    side: currentSide,
+    price: Number(document.getElementById("priceInput").value),
+    amount: Number(document.getElementById("amountInput").value),
+    traderAddress: document.getElementById("traderSelect").value,
+  };
+
+  try {
+    const res = await fetch(`${MATCHER_API}/v1/orders`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    console.log("Order result:", data);
+    await refreshAll();
+  } catch (e) {
+    alert("Could not reach the swap matcher on :4001. Is matcher-server.js running?");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Submit private order";
+  }
+});
+
+// ----------------------------------------------------------------------------
+// Refresh: order book, trade tape, vault, revenue
+// ----------------------------------------------------------------------------
+async function refreshOrderBook() {
+  const pair = document.getElementById("pairSelect").value;
+  document.getElementById("pairLabel").textContent = pair;
+  const res = await fetch(`${MATCHER_API}/v1/orderbook?pair=${encodeURIComponent(pair)}`);
+  const data = await res.json();
+
+  document.getElementById("buyBookBody").innerHTML = data.buys
+    .map((o) => `<tr class="buy-row"><td>${o.price.toFixed(2)}</td><td>${o.remaining}</td></tr>`)
+    .join("") || `<tr><td colspan="2" class="masked">no open bids</td></tr>`;
+
+  document.getElementById("sellBookBody").innerHTML = data.sells
+    .map((o) => `<tr class="sell-row"><td>${o.price.toFixed(2)}</td><td>${o.remaining}</td></tr>`)
+    .join("") || `<tr><td colspan="2" class="masked">no open asks</td></tr>`;
+}
+
+async function refreshTradesAndVault() {
+  const res = await fetch(`${MATCHER_API}/v1/trades`);
+  const data = await res.json();
+  const trades = data.trades.slice().reverse(); // newest first
+
+  document.getElementById("tradeTapeBody").innerHTML = trades
+    .map((t) => {
+      const time = new Date(t.settledAt).toLocaleTimeString();
+      return `<tr class="trade-row">
+        <td>${time}</td>
+        <td>${t.pair}</td>
+        <td>${t.execPrice.toFixed(2)}</td>
+        <td>${t.fillAmount}</td>
+        <td>$${t.feeUSD}</td>
+        <td><span class="pill shielded">shielded</span></td>
+      </tr>`;
+    })
+    .join("") || `<tr><td colspan="6" class="masked">no trades yet</td></tr>`;
+
+  // Vault panel: one card per trade showing its Accordia settlement key
+  document.getElementById("vaultList").innerHTML = trades
+    .map((t) => {
+      if (!t.privacyKey) return "";
+      return `
+      <div style="border:1px solid var(--line); border-radius:8px; padding:12px; margin-bottom:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+          <span style="font-family:'IBM Plex Mono',monospace; font-size:11px; color:var(--text-dim);">${t.privacyKey.keyId}</span>
+          <span class="pill shielded">on-chain anchored</span>
+        </div>
+        <div style="font-size:11px; color:var(--text-dim); margin-bottom:8px;">
+          ${t.pair} · ${t.fillAmount} @ ${t.execPrice.toFixed(2)}
+        </div>
+        <div style="display:flex; gap:6px;">
+          <button class="report-btn" onclick="viewReport('${t.privacyKey.buyerReportUrl}', '${t.buyerAddress}')">view as buyer</button>
+          <button class="report-btn" onclick="viewReport('${t.privacyKey.sellerReportUrl}', '${t.sellerAddress}')">view as seller</button>
+        </div>
+      </div>`;
+    })
+    .join("") || `<p class="note">No settlements yet — submit a matching buy and sell order to see a shielded key appear here.</p>`;
+}
+
+async function refreshRevenue() {
+  const res = await fetch(`${MATCHER_API}/v1/revenue`);
+  const data = await res.json();
+  document.getElementById("metricTrades").textContent = data.totalTrades;
+  document.getElementById("metricRevenue").textContent = `$${data.totalRevenueUSD}`;
+}
+
+async function refreshAll() {
+  await Promise.all([refreshOrderBook(), refreshTradesAndVault(), refreshRevenue()]);
+}
+
+document.getElementById("pairSelect").addEventListener("change", refreshOrderBook);
+
+// ----------------------------------------------------------------------------
+// Disclosure report modal — simulates a counterparty decrypting their
+// own settlement confirmation via their Accordia viewing key.
+// ----------------------------------------------------------------------------
+async function viewReport(reportUrl, granteeAddress) {
+  const backdrop = document.getElementById("reportModalBackdrop");
+  const content = document.getElementById("reportContent");
+  backdrop.style.display = "flex";
+  content.textContent = "decrypting…";
+
+  try {
+    const res = await fetch(`${PRIVACYKEY_API}${reportUrl}`, {
+      headers: { "x-api-key": frontendApiKey },
+    });
+    const data = await res.json();
+    content.textContent = JSON.stringify(data, null, 2);
+  } catch (e) {
+    content.textContent = "Failed to decrypt report: " + e.message;
+  }
+}
+document.getElementById("closeModalBtn").addEventListener("click", () => {
+  document.getElementById("reportModalBackdrop").style.display = "none";
+});
+
+// ----------------------------------------------------------------------------
+// Boot
+// ----------------------------------------------------------------------------
+(async () => {
+  await bootstrap();
+  await refreshAll();
+  setInterval(refreshAll, 4000); // light polling — swap for WebSockets in prod
+})();
+</script>
+
+</body>
+</html>
