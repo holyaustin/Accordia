@@ -20,26 +20,40 @@ Full implementation plan: [`BUILD_GUIDE.md`](./BUILD_GUIDE.md)
 
 ---
 
+## Live deployment — verified on Sepolia testnet
+
+The atomic settlement contract described below is not just designed — it is **deployed and has completed a real two-party settlement** on Starknet Sepolia:
+
+- **Class hash:** `0x41b17be9eb25c9d29d942450dbf64202e3f898cc4d4d137a1084f7d48d3e8c8`
+- **Contract address:** `0x04b5aa0c7030898d776b64a98ea89337a064a6ae3b76d4263455499686b41084`
+- **View on Voyager:** https://sepolia.voyager.online/contract/0x04b5aa0c7030898d776b64a98ea89337a064a6ae3b76d4263455499686b41084
+- **Verified:** `open_trade` → `deposit_leg` (party A) → `deposit_leg` (party B, different signing key) → `settle`, all as separate real signed transactions from two distinct accounts, followed by `get_trade_status` returning `1` (settled) and `get_settlement_fee` correctly computing the fee — confirmed via direct `sncast call` against live chain state, not simulated.
+
+Two real bugs were caught and fixed during this deployment (both are now corrected in the contract and documented in `BUILD_GUIDE.md`'s troubleshooting table): a missing storage-trait import for the plain `fee_bps` field, and a missing `.span()` on `Span<felt252>` CLI arguments.
+
+---
+
 ## Project status — read this before running anything
 
-This repository currently contains two different things, and it's
+This repository currently contains three different things, and it's
 important not to conflate them:
 
 1. **A working prototype of the matching engine and the disclosure
    feature** (`/api`, `/matcher`, `/frontend`), built and tested during
    the application window. This proves the off-chain half of the product
    — order matching, fee accounting, and encrypted trade confirmations
-   — works end to end.
-2. **The on-chain atomic settlement contract is not yet built.** The
-   prototype currently "settles" trades by having the Node.js matcher
-   call its own API — which is exactly the intermediary-trust problem
-   Accordia is supposed to eliminate. `BUILD_GUIDE.md` is the step-by-step
-   plan for replacing that with the real two-leg atomic-fill Cairo
-   contract described in the pitch (§5b).
-
-**Do not treat the current prototype as the finished product.** It's
-evidence the surrounding logic works, not a claim that trustless
-settlement is already implemented.
+   — works end to end. **This prototype is not yet wired to the real
+   deployed contract above — see Phase 6 in BUILD_GUIDE.md, in progress.**
+2. **The on-chain atomic settlement contract is built, tested, and
+   deployed to Sepolia** (see Live Deployment above) — `open_trade`,
+   `deposit_leg`, `settle`, and `reclaim` are all real, working, verified
+   on-chain logic.
+3. **Real STRK20 fund movement is not yet wired in.** The deployed
+   contract's state machine is real, but the actual movement of shielded
+   STRK20 funds during `deposit_leg`/`settle` is still a MOCK block
+   pending StarkWare's confirmed call signature — see BUILD_GUIDE.md
+   Phase 5. Do not send real counterparty funds against the deployed
+   address above.
 
 ```
 accordia/
@@ -49,17 +63,33 @@ accordia/
 ├── api/
 │   └── server.js                     Disclosure/confirmation feature — built & tested
 ├── matcher/
-│   └── matcher-server.js             Off-chain order matching engine — built & tested
+│   └── matcher-server.js             Off-chain order matching engine — built & tested, not yet wired to the deployed contract
 ├── frontend/
-│   └── index.html                    Dashboard UI — functional, talks to both servers
+│   ├── index.html                          Wallet-connected settlement console (Phase 6, NEW — untested against a live browser, see its own honesty note in the file)
+│   └── disclosure-demo-prototype.html      Old dropdown-based prototype demoing the disclosure feature — still real/working, kept for reference
 └── contracts/
-    ├── accordia_disclosure_registry.cairo   On-chain viewing-key/disclosure anchor (blueprint)
-    └── interfaces/i_strk20_shielded.cairo   STRK20 interface placeholder (pending final ABI)
+    ├── accordia_settlement.cairo             The deployed atomic settlement contract (see Live Deployment above)
+    ├── accordia_disclosure_registry.cairo    On-chain viewing-key/disclosure anchor (blueprint, not yet deployed)
+    └── interfaces/i_strk20_shielded.cairo    STRK20 interface placeholder (pending final ABI)
 ```
 
 ---
 
-## Run the existing prototype (off-chain half only)
+## Run the wallet-connected settlement console (Phase 6, against the real deployed contract)
+
+**Requires:** Argent X or Braavos browser extension, set to Sepolia testnet, with a deployed and funded account (see BUILD_GUIDE.md Step 0.5 if you don't have one).
+
+```bash
+open frontend/index.html
+```
+
+Click **Connect Wallet**, then work through the four panels in order: Open Trade → Deposit Leg (run once per counterparty, from each of their own connected wallets) → Settle → Check Status. This talks directly to the real deployed contract on Sepolia — no local server required for this part.
+
+**This has not been tested against a live browser + wallet extension** — see the honesty note inside `frontend/index.html` itself. Treat the first run as a debugging session and report back whatever error actually appears; guessing further fixes without a real error message tends to introduce new bugs rather than fix real ones, per the pattern this project has followed throughout.
+
+---
+
+## Run the older off-chain prototype (matching engine + disclosure feature demo)
 
 **Requires:** Node.js 18+ (uses the built-in `fetch`). No `npm install`
 needed — both servers use only Node's standard library.
@@ -74,15 +104,18 @@ cd matcher && node matcher-server.js
 # → running at http://localhost:4001
 
 # Terminal 3 (or just double-click)
-open frontend/index.html
+open frontend/disclosure-demo-prototype.html
 ```
 
 In the dashboard: submit a **sell** order as one trader, then a matching
 **buy** order as another. They match instantly, an encrypted trade
 confirmation appears in the vault panel, and the fee ticker updates.
 This flow was tested end-to-end with real curl transcripts during the
-application window — it's real logic, not illustrative code. What it
-does **not** yet do is settle trustlessly on-chain — see BUILD_GUIDE.md.
+application window — it's real logic, not illustrative code. This
+prototype settles by calling its own local API, not the real deployed
+contract — it demonstrates the matching/disclosure logic in isolation,
+separately from the real on-chain settlement now proven in the section
+above.
 
 ---
 
@@ -92,10 +125,13 @@ does **not** yet do is settle trustlessly on-chain — see BUILD_GUIDE.md.
 |---|---|
 | Order matching engine, fee accounting | **Real logic**, in-memory (production version needs persistence) |
 | Trade-confirmation / disclosure feature | **Real logic and real encryption** (AES-256-GCM), running against a mocked chain anchor |
-| On-chain atomic settlement | **Not built** — this is BUILD_GUIDE.md's entire subject |
+| On-chain atomic settlement contract (state machine, guards, fee calculation) | **Deployed and verified on Sepolia** — see Live Deployment above |
+| On-chain atomic settlement — real STRK20 fund movement | **Not built** — MOCK blocks in `deposit_leg`/`settle`, this is BUILD_GUIDE.md Phase 5's entire subject |
+| Matching engine wired to the deployed contract | **In progress** — BUILD_GUIDE.md Phase 6 |
 | On-chain disclosure anchoring | **Blueprint only** — `accordia_disclosure_registry.cairo` is written but not compiled/deployed |
 | STRK20 native calls (shield/unshield/transfer_private) | **Interface drafted, pending StarkWare's finalized ABI** |
-| Frontend | **Fully functional** against the two local prototype servers |
+| Frontend — wallet-connected console | **Built, untested against a live browser** — real calls to the deployed contract, honesty note inside the file |
+| Frontend — old disclosure-demo prototype | **Functional and tested**, but settles via local API, not the real contract |
 
 ---
 

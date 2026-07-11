@@ -1,0 +1,24 @@
+<svg width="64" height="64" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="ringGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#c084fc"/>
+      <stop offset="100%" stop-color="#7c3aed"/>
+    </linearGradient>
+    <linearGradient id="markGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#e9d5ff"/>
+      <stop offset="100%" stop-color="#a855f7"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Outer seal ring -->
+  <circle cx="32" cy="32" r="30" fill="#05010d" stroke="url(#ringGrad)" stroke-width="2"/>
+
+  <!-- Two mirrored triangles meeting at the center point: the two-leg
+       atomic fill — party A's leg and party B's leg, symmetric, closing
+       shut at the moment of settlement. Not a generic monogram. -->
+  <path d="M32 16 L46 32 L32 32 Z" fill="url(#markGrad)"/>
+  <path d="M32 48 L18 32 L32 32 Z" fill="url(#markGrad)" opacity="0.55"/>
+
+  <!-- Center seal point -->
+  <circle cx="32" cy="32" r="2.5" fill="#ffffff"/>
+</svg>

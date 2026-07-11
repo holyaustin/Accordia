@@ -1,0 +1,11 @@
+# Frontend
+/frontend/node_modules/
+/frontend/.next/
+/frontend/out/
+/frontend/.env
+/frontend/.env.local
+
+# IDE and OS
+.vscode/
+.idea/
+.DS_Store

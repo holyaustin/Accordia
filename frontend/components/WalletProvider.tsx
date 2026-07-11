@@ -1,0 +1,57 @@
+'use client';
+
+import { createContext, useContext, useState, ReactNode } from 'react';
+import type { WalletAccount } from 'starknet';
+
+type WalletContextValue = {
+  walletAccount: WalletAccount | null;
+  address: string | null;
+  connecting: boolean;
+  connect: () => Promise<void>;
+};
+
+const WalletContext = createContext<WalletContextValue | null>(null);
+
+export function WalletProvider({ children }: { children: ReactNode }) {
+  const [walletAccount, setWalletAccount] = useState<WalletAccount | null>(null);
+  const [address, setAddress] = useState<string | null>(null);
+  const [connecting, setConnecting] = useState(false);
+
+  async function connect() {
+    setConnecting(true);
+    try {
+      // Dynamic imports: get-starknet/starknet.js touch `window`, so they
+      // must not be evaluated during Next.js's server-side render pass.
+      const { connect: connectWallet } = await import('@starknet-io/get-starknet');
+      const { WalletAccount: WalletAccountClass } = await import('starknet');
+      const { RPC_URL } = await import('@/lib/constants');
+
+      const selectedWalletSWO = await connectWallet({ modalMode: 'alwaysAsk' });
+      if (!selectedWalletSWO) {
+        throw new Error('No wallet selected.');
+      }
+
+      const account = await WalletAccountClass.connect({ nodeUrl: RPC_URL }, selectedWalletSWO);
+      setWalletAccount(account);
+      setAddress(account.address);
+    } catch (err) {
+      throw err;
+    } finally {
+      setConnecting(false);
+    }
+  }
+
+  return (
+    <WalletContext.Provider value={{ walletAccount, address, connecting, connect }}>
+      {children}
+    </WalletContext.Provider>
+  );
+}
+
+export function useWallet() {
+  const ctx = useContext(WalletContext);
+  if (!ctx) {
+    throw new Error('useWallet must be used inside <WalletProvider>');
+  }
+  return ctx;
+}

@@ -1,0 +1,52 @@
+@import 'tailwindcss';
+
+/**
+ * ============================================================================
+ * DESIGN TOKENS — purple on black with white.
+ *
+ * --color-purple / --color-purple-deep : brand + primary action color,
+ *   also used for the "shielded/private" state (a trade that's open but
+ *   not yet disclosed).
+ * --color-disclose (amber/gold) : kept as a DISTINCT color from purple on
+ *   purpose — it marks the "disclosed/audited" state specifically, so the
+ *   two states stay visually distinguishable rather than both being "the
+ *   brand color." This distinction is load-bearing, not decorative.
+ * --color-warn (red) : errors only.
+ * ============================================================================
+ */
+@theme {
+  --color-ink: #05010d;
+  --color-panel: #0f0919;
+  --color-panel-raised: #17102a;
+  --color-line: #2d1f47;
+
+  --color-text: #ffffff;
+  --color-text-dim: #b8a9d9;
+
+  --color-purple: #a855f7;
+  --color-purple-deep: #6d28d9;
+  --color-purple-light: #e9d5ff;
+
+  --color-disclose: #f0b429;
+  --color-warn: #f87171;
+
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --font-sans: 'IBM Plex Sans', ui-sans-serif, sans-serif;
+}
+
+body {
+  background: var(--color-ink);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+}
+
+.data-panel {
+  background: var(--color-panel);
+  border: 1px solid var(--color-line);
+  border-radius: 10px;
+}
+
+/* Subtle ambient glow used behind the hero — purple radial, kept restrained */
+.hero-glow {
+  background: radial-gradient(circle at 50% 30%, rgba(168, 85, 247, 0.18), transparent 60%);
+}

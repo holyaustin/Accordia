@@ -1,0 +1,38 @@
+<svg width="480" height="480" viewBox="0 0 480 480" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#a855f7" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#a855f7" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ringGradHero" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#c084fc"/>
+      <stop offset="100%" stop-color="#6d28d9"/>
+    </linearGradient>
+    <linearGradient id="markGradHero" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#f3e8ff"/>
+      <stop offset="100%" stop-color="#a855f7"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Ambient glow -->
+  <circle cx="240" cy="240" r="220" fill="url(#glow)"/>
+
+  <!-- Orbiting nodes: two counterparties, opposite sides, never touching
+       directly — the visual argument for "counterparty-blind settlement" -->
+  <circle cx="240" cy="60" r="5" fill="#e9d5ff" opacity="0.8"/>
+  <circle cx="240" cy="420" r="5" fill="#e9d5ff" opacity="0.8"/>
+  <circle cx="60" cy="240" r="3.5" fill="#f0b429" opacity="0.7"/>
+  <circle cx="420" cy="240" r="3.5" fill="#f0b429" opacity="0.7"/>
+
+  <!-- Dashed orbit ring -->
+  <circle cx="240" cy="240" r="180" fill="none" stroke="#2d1f47" stroke-width="1" stroke-dasharray="4 8"/>
+
+  <!-- Outer seal ring (same grammar as logo.svg, scaled up) -->
+  <circle cx="240" cy="240" r="130" fill="#0f0919" stroke="url(#ringGradHero)" stroke-width="3"/>
+
+  <!-- Two-leg atomic fill mark -->
+  <path d="M240 150 L320 240 L240 240 Z" fill="url(#markGradHero)"/>
+  <path d="M240 330 L160 240 L240 240 Z" fill="url(#markGradHero)" opacity="0.55"/>
+
+  <circle cx="240" cy="240" r="6" fill="#ffffff"/>
+</svg>

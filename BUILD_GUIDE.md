@@ -10,6 +10,8 @@ writing, verify against your own `--version`/`--help` output before
 trusting it" — not as a fixed spec. Where it matters most, this guide
 says so explicitly.
 
+**Status: Phases 0–4 verified end-to-end on Sepolia testnet** — a real instance of this exact contract is deployed and has completed a real two-party atomic settlement. Class hash `0x41b17be9eb25c9d29d942450dbf64202e3f898cc4d4d137a1084f7d48d3e8c8`, contract address `0x04b5aa0c7030898d776b64a98ea89337a064a6ae3b76d4263455499686b41084`. Phases 5 (real STRK20 fund movement) and 6 (frontend/matcher wiring) remain — see README.md's Live Deployment section for current status.
+
 This guide takes you from zero to a tested, testnet-deployed atomic
 settlement contract, wired to the existing matching-engine prototype.
 Every step lists its prerequisites explicitly. Do not skip a
@@ -290,7 +292,10 @@ implementation body yet needed for a trait declaration to compile).
 #[starknet::contract]
 mod AccordiaSettlement {
     use starknet::{ContractAddress, get_caller_address, get_block_number};
-    use starknet::storage::{Map, StorageMapReadAccess, StorageMapWriteAccess};
+    use starknet::storage::{
+        Map, StorageMapReadAccess, StorageMapWriteAccess,
+        StoragePointerReadAccess, StoragePointerWriteAccess,
+    };
 
     #[storage]
     struct Storage {
@@ -311,6 +316,25 @@ mod AccordiaSettlement {
 **Checkpoint:** `scarb build` succeeds with storage defined and no
 function bodies implemented yet (stub them with `panic!('not
 implemented')` if the compiler requires bodies to match the trait).
+
+**Why both import groups are needed — a real bug caught during this project's actual deployment, not a hypothetical:** `Map<K, V>` fields (everything above except `fee_bps`) use `StorageMapReadAccess`/`StorageMapWriteAccess`. Plain scalar fields — `fee_bps: u16` here — use the separate `StoragePointerReadAccess`/`StoragePointerWriteAccess` traits instead. Importing only the Map traits compiles fine right up until you try to `.read()` or `.write()` the plain field, at which point `scarb build` fails with a long `E0002` trait-inference error that doesn't obviously point back to a missing import. If you add any other plain (non-Map) storage field later, remember it needs this second trait pair too.
+
+### Step 2.2b — Add the constructor
+
+**Prerequisite:** Step 2.2 complete.
+
+The fee rate is set once at deploy time via the constructor, not hardcoded — this is what lets you pass `--arguments '8'` at deploy time for an 8bps fee (matching PITCH.md §6) without editing the contract itself:
+
+```cairo
+#[constructor]
+fn constructor(ref self: ContractState, fee_bps: u16) {
+    self.fee_bps.write(fee_bps);
+}
+```
+
+Place this inside the same `mod AccordiaSettlement { ... }` block, after the `Storage` struct and before the trait implementation in Step 2.3.
+
+**Checkpoint:** `scarb build` still succeeds.
 
 ### Step 2.3 — Implement open_trade
 
@@ -588,8 +612,11 @@ This returns a class hash — save it, you need it for the next step.
 ```bash
 sncast --account my_account deploy \
   --class-hash <CLASS_HASH_FROM_4.1> \
+  --arguments '8' \
   --network sepolia
 ```
+
+**Don't forget `--arguments '8'`** — the constructor added in Step 2.2b takes `fee_bps`, so it must be passed at deploy time (8 = 0.08%, matching PITCH.md §6's target). Omitting it will fail with a constructor-arguments error.
 
 This returns a contract address — this is the live testnet address
 you'll call from the matching engine in Phase 6.
@@ -601,44 +628,79 @@ to act as the counterparty (repeat Step 0.5 with a different `--name`).
 
 **Note on syntax:** current `sncast` takes constructor/function
 arguments via `--arguments` as a comma-separated string of Cairo
-expressions, not the older `--calldata` positional-list style — check
-`sncast invoke --help` on your installed version if this has moved
-again by the time you run it.
+expressions. Per the [calldata transformation docs](https://foundry-rs.github.io/starknet-foundry/starknet/calldata-transformation.html):
+`Array` uses `array![]`, but `Span` — which is what `deposit_leg`'s
+`proof` parameter is typed as — needs `.span()` chained onto it:
+`array![].span()`. Using plain `array![]` where a `Span` is expected
+fails with `Error while processing Cairo-like calldata: Expected
+"core::array::Span::<core::felt252>", got array` — this is a real error
+this project hit, not a hypothetical.
+
+**✅ Verified working end-to-end on Sepolia** (scarb 2.18.0 / snforge
+0.61.0 / Starknet v0.14.3) — this exact sequence, run against a real
+deployed instance, produced a settled trade with all four transactions
+confirmed on-chain:
 
 ```bash
-# As party A: open a trade
+# 0. Check the current block so timeout_block is meaningfully in the future
+sncast get block --network sepolia
+# → note the Block Number, add ~50-200 for a comfortable buffer
+
+# 1. Party A opens the trade
 sncast --account party_a invoke \
   --contract-address <ADDRESS> \
   --function open_trade \
   --arguments '<trade_id>, <party_b_address>, <token_address>, <amount>, <price>, <timeout_block>' \
   --network sepolia
 
-# As party A: deposit leg
+# 2. Party A deposits their leg — note .span(), not just array![]
 sncast --account party_a invoke \
   --contract-address <ADDRESS> \
   --function deposit_leg \
-  --arguments '<trade_id>, array![]' \
+  --arguments '<trade_id>, array![].span()' \
   --network sepolia
 
-# As party B: deposit leg
+# 3. Party B deposits their leg — different --account, same syntax
 sncast --account party_b invoke \
   --contract-address <ADDRESS> \
   --function deposit_leg \
-  --arguments '<trade_id>, array![]' \
+  --arguments '<trade_id>, array![].span()' \
   --network sepolia
 
-# Either party: settle
+# 4. Either party settles
 sncast --account party_a invoke \
   --contract-address <ADDRESS> \
   --function settle \
   --arguments '<trade_id>' \
   --network sepolia
+
+# 5. Verify — read-only calls use `call`, not `invoke`
+sncast call \
+  --contract-address <ADDRESS> \
+  --function get_trade_status \
+  --arguments '<trade_id>' \
+  --network sepolia
+# → expect Response: 1_u8 (settled)
+
+sncast call \
+  --contract-address <ADDRESS> \
+  --function get_settlement_fee \
+  --arguments '<trade_id>' \
+  --network sepolia
+# → for a small `amount`, expect 0_u256 (integer division rounds down —
+#   this matches what test_settle_succeeds_with_both_legs_and_computes_correct_fee
+#   predicts; use a larger amount like 1000000 to see a non-zero fee, e.g.
+#   1000000 at 8bps -> 800, matching test_settlement_fee_calculation_on_larger_amount)
 ```
 
-**Checkpoint:** each call succeeds and get_trade_status returns 1
-(settled) at the end. This is your first real, on-chain, two-party
-atomic settlement — the actual core claim of the pitch, now demonstrated
-on testnet rather than just tested locally.
+**If any individual `invoke` fails with `JSON-RPC error: code=-32603, message="Internal error"`:** this happened once during this project's own run and resolved on a plain retry of the identical command — it's the same random-free-provider flakiness documented earlier in this guide (see Step 0.5's fallback), not a sign anything is wrong with the contract or the command itself. Retry once before assuming it's a real problem.
+
+**If the block explorer's transaction-history tab looks empty after everything succeeds:** this is very likely explorer indexing lag, not a sign the transactions didn't land — Voyager/Starkscan run their own separate indexer that can trail actual chain state, especially on testnet. Don't trust an empty explorer tab over what `sncast call` tells you directly from the node. To check an individual transaction's real status without waiting on any explorer's indexer:
+```bash
+sncast get tx-status --hash <TRANSACTION_HASH> --network sepolia
+```
+
+**Checkpoint:** `get_trade_status` returns `1` (settled). This is your first real, on-chain, two-party atomic settlement — the actual core claim of the pitch, now demonstrated on testnet rather than just tested locally.
 
 ---
 
@@ -752,6 +814,8 @@ Week 1–2 milestone in PITCH.md §10.
 | `Accounts file ... does not exist!` on `account deploy` | Downstream symptom of the above — `account create` never succeeded, so no file was written | Fix the RPC connection issue first; this error resolves on its own once `account create` succeeds |
 | scarb build fails immediately after install | Scarb/Foundry Cairo version mismatch | Re-check Step 0.3's checkpoint |
 | `declare(...).unwrap().contract_class()` fails to compile | Missing `DeclareResultTrait` import, or snforge_std version in Scarb.toml doesn't match installed `snforge --version` | Step 1.2 and Step 3.1 — pin the exact version from your own toolchain, not a number copied from a guide |
+| `E0002` trait-inference error on `self.<field>.read()`/`.write()` for a plain (non-Map) storage field | Only `StorageMapReadAccess`/`StorageMapWriteAccess` imported; plain scalar fields need `StoragePointerReadAccess`/`StoragePointerWriteAccess` too | Step 2.2's explanation — this is a real bug this project's own contract hit on `fee_bps`, not hypothetical |
+| `Error while processing Cairo-like calldata: Expected "core::array::Span::<...>", got array` | Passed `array![]` where the function expects `Span`, e.g. `deposit_leg`'s `proof` param | Step 4.3 — append `.span()`: `array![].span()` |
 | Contract compiles but snforge test can't find declared contract | Test file not registered in lib.cairo | Step 1.3 |
 | `sncast invoke` rejects `--calldata` or similarly-named flag | CLI flag names have changed since this guide was written | Run `sncast invoke --help` (or the relevant subcommand) on your installed version and use whatever it reports — Step 4.3 flags this explicitly |
 | deposit_leg succeeds but settle always panics LEG_B_NOT_DEPOSITED | Testing with only one account/caller in the test | Step 3.1's two-party example shows the required start_cheat_caller_address / stop_cheat_caller_address pattern |
