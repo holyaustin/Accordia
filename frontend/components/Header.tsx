@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useWallet } from './WalletProvider';
 
 function truncateAddress(address: string): string {
@@ -34,12 +35,12 @@ const CHAIN_ID_LABELS: Record<string, string> = {
 
 export function Header() {
   const { address, walletAccount, connecting, connect, disconnect } = useWallet();
+  const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
   const [network, setNetwork] = useState<string>('…');
   const [balance, setBalance] = useState<string>('…');
   const menuRef = useRef<HTMLDivElement>(null);
 
-  // Close the dropdown when clicking outside it.
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
@@ -51,11 +52,13 @@ export function Header() {
   }, []);
 
   // Fetch network + balance once a wallet is connected.
-  // NOTE: getChainId()'s exact return shape and the ERC20 ABI above have
-  // not been verified against a live wallet session — if this shows
-  // "Unknown network" or the balance call fails, that's the first thing
-  // to debug against the real error, same pattern as everything else in
-  // this project so far.
+  //
+  // PREVIOUS VERSION swallowed the real error and always showed a static
+  // "Unknown network" / "Unavailable" — which made both failures
+  // undiagnosable. This version logs the full error to the console AND
+  // shows a short version of the real message in the UI, so whatever the
+  // actual cause is (wrong method name, wrong ABI shape, wrong chain-id
+  // format) is visible instead of hidden.
   useEffect(() => {
     if (!walletAccount || !address) {
       setNetwork('…');
@@ -66,21 +69,40 @@ export function Header() {
     (async () => {
       try {
         const chainId = await walletAccount.getChainId();
-        setNetwork(CHAIN_ID_LABELS[chainId as string] ?? 'Unknown network');
-      } catch {
-        setNetwork('Unknown network');
+        console.log('[Accordia] raw chainId from walletAccount.getChainId():', chainId);
+        const label = CHAIN_ID_LABELS[chainId as string];
+        setNetwork(label ?? `Unrecognized (${chainId})`);
+      } catch (err) {
+        console.error('[Accordia] getChainId() failed:', err);
+        setNetwork(`Error: ${(err as Error).message.slice(0, 40)}`);
       }
 
       try {
         const { Contract } = await import('starknet');
         const token = new Contract(ERC20_BALANCE_ABI, ETH_TOKEN_ADDRESS, walletAccount);
         const result = await token.balanceOf(address);
-        const raw = (result as { balance?: bigint } | bigint) as bigint;
-        const wei = typeof raw === 'bigint' ? raw : BigInt((raw as { balance: bigint }).balance ?? 0);
+        console.log('[Accordia] raw balanceOf() result:', result);
+
+        // Cairo u256 can come back from starknet.js as a plain bigint, or
+        // as { balance: bigint }, or (older versions) as { low, high }.
+        // Handle all three rather than assuming one shape.
+        let wei: bigint;
+        if (typeof result === 'bigint') {
+          wei = result;
+        } else if (typeof result === 'object' && result !== null && 'balance' in result) {
+          wei = BigInt((result as { balance: bigint }).balance);
+        } else if (typeof result === 'object' && result !== null && 'low' in result) {
+          const r = result as { low: bigint; high: bigint };
+          wei = r.low + (r.high << 128n);
+        } else {
+          throw new Error(`Unrecognized balanceOf() return shape: ${JSON.stringify(result)}`);
+        }
+
         const eth = Number(wei) / 1e18;
         setBalance(`${eth.toFixed(4)} ETH`);
-      } catch {
-        setBalance('Unavailable');
+      } catch (err) {
+        console.error('[Accordia] balanceOf() failed:', err);
+        setBalance(`Error: ${(err as Error).message.slice(0, 40)}`);
       }
     })();
   }, [walletAccount, address]);
@@ -100,6 +122,11 @@ export function Header() {
   function handleLogout() {
     disconnect();
     setMenuOpen(false);
+    // BUG FIX: the previous version only cleared wallet state, which just
+    // re-showed the "Connect Wallet" prompt on /dashboard — it never
+    // actually navigated anywhere. This sends the user back to the
+    // landing page, which is what "log out" should visibly do.
+    router.push('/');
   }
 
   return (
@@ -125,16 +152,16 @@ export function Header() {
           </button>
 
           {menuOpen && (
-            <div className="absolute right-0 top-[calc(100%+8px)] w-56 rounded-md border border-line bg-panel-raised p-3 shadow-lg">
-              <div className="mb-2 flex items-center justify-between text-[11px]">
-                <span className="text-text-dim">Network</span>
-                <span className="rounded bg-purple/15 px-2 py-0.5 font-mono text-purple">
+            <div className="absolute right-0 top-[calc(100%+8px)] w-64 rounded-md border border-line bg-panel-raised p-3 shadow-lg">
+              <div className="mb-2 flex items-center justify-between gap-2 text-[11px]">
+                <span className="shrink-0 text-text-dim">Network</span>
+                <span className="truncate rounded bg-purple/15 px-2 py-0.5 font-mono text-purple">
                   {network}
                 </span>
               </div>
-              <div className="mb-3 flex items-center justify-between text-[11px]">
-                <span className="text-text-dim">Balance</span>
-                <span className="font-mono text-white">{balance}</span>
+              <div className="mb-3 flex items-center justify-between gap-2 text-[11px]">
+                <span className="shrink-0 text-text-dim">Balance</span>
+                <span className="truncate font-mono text-white">{balance}</span>
               </div>
               <button
                 onClick={handleLogout}
