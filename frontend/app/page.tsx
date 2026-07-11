@@ -23,7 +23,10 @@ export default function Home() {
     <main>
       <Hero />
 
-      <section className="mx-auto max-w-4xl px-6 pb-24">
+      <section className="mx-auto max-w-4xl px-4 pb-16 sm:px-6 sm:pb-24">
+        <h2 className="mb-8 text-center text-[22px] font-bold text-white sm:text-[26px]">
+          Steps to settle a trade
+        </h2>
         <div className="grid grid-cols-1 gap-6 sm:grid-cols-3">
           {steps.map((step) => (
             <div key={step.n} className="data-panel p-6">

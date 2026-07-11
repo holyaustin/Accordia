@@ -8,6 +8,7 @@ type WalletContextValue = {
   address: string | null;
   connecting: boolean;
   connect: () => Promise<void>;
+  disconnect: () => void;
 };
 
 const WalletContext = createContext<WalletContextValue | null>(null);
@@ -46,8 +47,13 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     }
   }
 
+  function disconnect() {
+    setWalletAccount(null);
+    setAddress(null);
+  }
+
   return (
-    <WalletContext.Provider value={{ walletAccount, address, connecting, connect }}>
+    <WalletContext.Provider value={{ walletAccount, address, connecting, connect, disconnect }}>
       {children}
     </WalletContext.Provider>
   );
