@@ -22,7 +22,7 @@ export function OpenTradePanel() {
     setResult({ text: 'Signing and submitting…' });
     try {
       const { Contract } = await import('starknet');
-      const { abi } = await walletAccount.getClassAt(CONTRACT_ADDRESS);
+      const { abi } = await walletAccount.getClassAt(CONTRACT_ADDRESS, 'latest');
       const contract = new Contract(abi, CONTRACT_ADDRESS, walletAccount);
 
       const tx = await contract.open_trade(

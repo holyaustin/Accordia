@@ -4,20 +4,20 @@ import { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import type { WalletAccount } from 'starknet';
 import { useWallet } from './WalletProvider';
 
 function truncateAddress(address: string): string {
   return `${address.slice(0, 6)}…${address.slice(-4)}`;
 }
 
-// Well-known ETH ERC20 address — the same across Starknet mainnet and
-// Sepolia. Used here as the balance shown in the dropdown. Swap for the
-// STRK token address if you'd rather show that balance instead.
+// Both confirmed against https://docs.starknet.io/learn/cheatsheets/chain-info
+// — same addresses on both Starknet mainnet and Sepolia.
 const ETH_TOKEN_ADDRESS =
   '0x049d36570d4e46f48e99674bd3fcc84644ddd6b96f7c741b1562b82f9e004dc7';
+const STRK_TOKEN_ADDRESS =
+  '0x04718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d';
 
-// Minimal inline ABI — just balanceOf. Avoids depending on getClassAt()
-// for a well-known, stable ERC20 interface.
 const ERC20_BALANCE_ABI = [
   {
     type: 'function',
@@ -29,16 +29,57 @@ const ERC20_BALANCE_ABI = [
 ];
 
 const CHAIN_ID_LABELS: Record<string, string> = {
-  '0x534e5f4d41494e': 'Mainnet',
-  '0x534e5f5345504f4c4941': 'Sepolia',
+  '0x534e5f4d41494e': 'Starknet Mainnet',
+  '0x534e5f5345504f4c4941': 'Starknet Sepolia',
 };
+
+/**
+ * Fetches one ERC20 balance and formats it. Shared by both ETH and STRK
+ * so the Contract.call() fix (see comment below) only has to exist once.
+ */
+async function fetchTokenBalance(
+  walletAccount: WalletAccount,
+  tokenAddress: string,
+  ownerAddress: string,
+  symbol: string
+): Promise<string> {
+  const { Contract } = await import('starknet');
+  const token = new Contract(ERC20_BALANCE_ABI, tokenAddress, walletAccount);
+
+  // FIX: the auto-generated `token.balanceOf(address, options)` proxy only
+  // accepts exactly the ABI-defined arguments in this version — passing a
+  // second (options) argument throws "Invalid number of arguments,
+  // expected 1 arguments, but got 2" (confirmed by a real stack trace
+  // pointing at Contract.call -> getCalldata's arg-count validation). The
+  // lower-level .call() method takes args and options as two separate
+  // parameters instead, and blockIdentifier: 'latest' avoids a separate
+  // "Invalid block id" error from the default 'pending' tag.
+  const result = await token.call('balanceOf', [ownerAddress], { blockIdentifier: 'latest' });
+  console.log(`[Accordia] raw balanceOf() result for ${symbol}:`, result);
+
+  let wei: bigint;
+  if (typeof result === 'bigint') {
+    wei = result;
+  } else if (typeof result === 'object' && result !== null && 'balance' in result) {
+    wei = BigInt((result as { balance: bigint }).balance);
+  } else if (typeof result === 'object' && result !== null && 'low' in result) {
+    const r = result as { low: bigint; high: bigint };
+    wei = r.low + (r.high << 128n);
+  } else {
+    throw new Error(`Unrecognized balanceOf() return shape: ${JSON.stringify(result)}`);
+  }
+
+  const formatted = Number(wei) / 1e18;
+  return `${formatted.toFixed(4)} ${symbol}`;
+}
 
 export function Header() {
   const { address, walletAccount, connecting, connect, disconnect } = useWallet();
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
   const [network, setNetwork] = useState<string>('…');
-  const [balance, setBalance] = useState<string>('…');
+  const [ethBalance, setEthBalance] = useState<string>('…');
+  const [strkBalance, setStrkBalance] = useState<string>('…');
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -51,58 +92,37 @@ export function Header() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Fetch network + balance once a wallet is connected.
-  //
-  // PREVIOUS VERSION swallowed the real error and always showed a static
-  // "Unknown network" / "Unavailable" — which made both failures
-  // undiagnosable. This version logs the full error to the console AND
-  // shows a short version of the real message in the UI, so whatever the
-  // actual cause is (wrong method name, wrong ABI shape, wrong chain-id
-  // format) is visible instead of hidden.
   useEffect(() => {
     if (!walletAccount || !address) {
       setNetwork('…');
-      setBalance('…');
+      setEthBalance('…');
+      setStrkBalance('…');
       return;
     }
 
     (async () => {
       try {
         const chainId = await walletAccount.getChainId();
-        console.log('[Accordia] raw chainId from walletAccount.getChainId():', chainId);
-        const label = CHAIN_ID_LABELS[chainId as string];
-        setNetwork(label ?? `Unrecognized (${chainId})`);
+        setNetwork(CHAIN_ID_LABELS[chainId as string] ?? `Unrecognized (${chainId})`);
       } catch (err) {
         console.error('[Accordia] getChainId() failed:', err);
         setNetwork(`Error: ${(err as Error).message.slice(0, 40)}`);
       }
 
       try {
-        const { Contract } = await import('starknet');
-        const token = new Contract(ERC20_BALANCE_ABI, ETH_TOKEN_ADDRESS, walletAccount);
-        const result = await token.balanceOf(address);
-        console.log('[Accordia] raw balanceOf() result:', result);
-
-        // Cairo u256 can come back from starknet.js as a plain bigint, or
-        // as { balance: bigint }, or (older versions) as { low, high }.
-        // Handle all three rather than assuming one shape.
-        let wei: bigint;
-        if (typeof result === 'bigint') {
-          wei = result;
-        } else if (typeof result === 'object' && result !== null && 'balance' in result) {
-          wei = BigInt((result as { balance: bigint }).balance);
-        } else if (typeof result === 'object' && result !== null && 'low' in result) {
-          const r = result as { low: bigint; high: bigint };
-          wei = r.low + (r.high << 128n);
-        } else {
-          throw new Error(`Unrecognized balanceOf() return shape: ${JSON.stringify(result)}`);
-        }
-
-        const eth = Number(wei) / 1e18;
-        setBalance(`${eth.toFixed(4)} ETH`);
+        const eth = await fetchTokenBalance(walletAccount, ETH_TOKEN_ADDRESS, address, 'ETH');
+        setEthBalance(eth);
       } catch (err) {
-        console.error('[Accordia] balanceOf() failed:', err);
-        setBalance(`Error: ${(err as Error).message.slice(0, 40)}`);
+        console.error('[Accordia] ETH balanceOf() failed:', err);
+        setEthBalance(`Error: ${(err as Error).message.slice(0, 40)}`);
+      }
+
+      try {
+        const strk = await fetchTokenBalance(walletAccount, STRK_TOKEN_ADDRESS, address, 'STRK');
+        setStrkBalance(strk);
+      } catch (err) {
+        console.error('[Accordia] STRK balanceOf() failed:', err);
+        setStrkBalance(`Error: ${(err as Error).message.slice(0, 40)}`);
       }
     })();
   }, [walletAccount, address]);
@@ -122,10 +142,6 @@ export function Header() {
   function handleLogout() {
     disconnect();
     setMenuOpen(false);
-    // BUG FIX: the previous version only cleared wallet state, which just
-    // re-showed the "Connect Wallet" prompt on /dashboard — it never
-    // actually navigated anywhere. This sends the user back to the
-    // landing page, which is what "log out" should visibly do.
     router.push('/');
   }
 
@@ -159,9 +175,13 @@ export function Header() {
                   {network}
                 </span>
               </div>
+              <div className="mb-1.5 flex items-center justify-between gap-2 text-[11px]">
+                <span className="shrink-0 text-text-dim">ETH Balance</span>
+                <span className="truncate font-mono text-white">{ethBalance}</span>
+              </div>
               <div className="mb-3 flex items-center justify-between gap-2 text-[11px]">
-                <span className="shrink-0 text-text-dim">Balance</span>
-                <span className="truncate font-mono text-white">{balance}</span>
+                <span className="shrink-0 text-text-dim">STRK Balance</span>
+                <span className="truncate font-mono text-white">{strkBalance}</span>
               </div>
               <button
                 onClick={handleLogout}
