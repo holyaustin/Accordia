@@ -23,7 +23,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       // Dynamic imports: get-starknet/starknet.js touch `window`, so they
       // must not be evaluated during Next.js's server-side render pass.
       const { connect: connectWallet } = await import('@starknet-io/get-starknet');
-      const { WalletAccount: WalletAccountClass } = await import('starknet');
+      const { WalletAccount: WalletAccountClass, RpcProvider } = await import('starknet');
       const { RPC_URL } = await import('@/lib/constants');
 
       const selectedWalletSWO = await connectWallet({ modalMode: 'alwaysAsk' });
@@ -31,7 +31,12 @@ export function WalletProvider({ children }: { children: ReactNode }) {
         throw new Error('No wallet selected.');
       }
 
-      const account = await WalletAccountClass.connect({ nodeUrl: RPC_URL }, selectedWalletSWO);
+      // WalletAccount.connect() expects an actual ProviderInterface instance
+      // (not a raw { nodeUrl } object literal, even though that shorthand
+      // shows up in some docs examples) — construct the provider explicitly.
+      // This was a real build error caught during this project's development.
+      const provider = new RpcProvider({ nodeUrl: RPC_URL });
+      const account = await WalletAccountClass.connect(provider, selectedWalletSWO);
       setWalletAccount(account);
       setAddress(account.address);
     } catch (err) {
